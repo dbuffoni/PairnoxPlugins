@@ -1,0 +1,41 @@
+name: Build pnxr
+description: >
+  Builds `pnxr` from a commit of Pairnox (no binary is released yet) and puts
+  it on the PATH. Default: the commit in .pnxr-version.
+inputs:
+  ref:
+    description: A commit, branch or tag of dbuffoni/Pairnox. Empty means .pnxr-version.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - id: ref
+      shell: bash
+      run: |
+        ref="${{ inputs.ref }}"
+        if [ -z "$ref" ]; then ref=$(grep -v '^#' .pnxr-version | grep -v '^$' | tail -1); fi
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        repository: dbuffoni/Pairnox
+        ref: ${{ steps.ref.outputs.ref }}
+        path: .pairnox
+        persist-credentials: false
+    - id: sha
+      shell: bash
+      run: echo "sha=$(git -C .pairnox rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: .pnxr-bin
+        key: pnxr-${{ runner.os }}-${{ steps.sha.outputs.sha }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cargo build --release -p pnxr-cli --manifest-path .pairnox/Cargo.toml
+        mkdir -p .pnxr-bin
+        cp .pairnox/target/release/pnxr .pnxr-bin/pnxr
+    - shell: bash
+      run: |
+        echo "$GITHUB_WORKSPACE/.pnxr-bin" >> "$GITHUB_PATH"
+        rm -rf .pairnox

@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["plugins/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+repository = "https://github.com/dbuffoni/pairnox-plugins"
+
+[workspace.dependencies]
+# Until the SDK is published on crates.io (it is not: the API 2 is still open)
+# it is taken from Pairnox at a fixed commit. Bump `rev` together with
+# `.pnxr-version`, deliberately.
+pnxr-sdk = { git = "https://github.com/dbuffoni/Pairnox", rev = "50a98331635a1030bcfadb03fbdc676a688b9472" }
+serde_json = "1"
+base64 = "0.22"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

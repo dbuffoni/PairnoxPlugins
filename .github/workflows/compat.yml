@@ -1,0 +1,43 @@
+name: Compatibility with the latest Pairnox
+
+# The plugins look at the app, never the other way round: every night, and on
+# request, build `pnxr` from the head of Pairnox's main branch and run the
+# plugins' API check and mandatory tests with it.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Pairnox branch, tag or commit (default main)
+        default: main
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/pnxr
+        with:
+          ref: ${{ inputs.ref || 'main' }}
+      - id: build
+        name: API check of every plugin against that pnxr
+        run: scripts/plugin.py build
+      - name: Mandatory tests with that pnxr
+        run: scripts/plugin.py test
+      - name: Tell the maintainers
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Plugins fail against the latest Pairnox"
+          body="The nightly compatibility run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

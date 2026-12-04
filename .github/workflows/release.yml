@@ -1,0 +1,51 @@
+name: Release
+
+# A tag NAME-vX.Y.Z (lowercase, pushed by a maintainer) releases one plugin:
+# zip, sha256 and release.json in a GitHub Release, then catalog/NAME.json.
+on:
+  push:
+    tags: ["*-v[0-9]*.[0-9]*.[0-9]*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/pnxr
+      - id: tag
+        run: |
+          echo "name=${GITHUB_REF_NAME%-v*}" >> "$GITHUB_OUTPUT"
+          scripts/plugin.py versions --tag "$GITHUB_REF_NAME"
+      - run: scripts/plugin.py build ${{ steps.tag.outputs.name }}
+      - run: scripts/plugin.py test ${{ steps.tag.outputs.name }}
+      - run: scripts/plugin.py pack ${{ steps.tag.outputs.name }}
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/${{ steps.tag.outputs.name }}/*.zip
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=dist/${{ steps.tag.outputs.name }}
+          gh release create "$GITHUB_REF_NAME" "$d"/*.zip "$d"/*.zip.sha256 "$d/release.json" \
+            --title "$GITHUB_REF_NAME" --notes "Plugin ${{ steps.tag.outputs.name }}, see its README."
+      - name: Catalog
+        run: |
+          n=${{ steps.tag.outputs.name }}
+          v=$(python3 -c "import json;print(json.load(open('dist/$n/release.json'))['version'])")
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B catalog-update origin/main
+          scripts/plugin.py catalog "$n" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$n-$v.zip"
+          git add catalog
+          git commit -m "catalog: $GITHUB_REF_NAME"
+          git push origin HEAD:main

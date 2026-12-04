@@ -220,6 +220,10 @@ def cmd_pack(args):
         zipfile = dist / f"{n}-{m['version']}.zip"
         digest = sha256(zipfile)
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        # `pnxr plugin pack` wrote a release.json with the operations the module
+        # uses ("ops"), what it provides and requires: keep those, add the rest.
+        written = dist / "release.json"
+        from_pnxr = json.loads(written.read_text()) if written.is_file() else {}
         release = {
             "name": n,
             "version": m["version"],
@@ -230,6 +234,9 @@ def cmd_pack(args):
             "commit": commit,
             "rust": rustc_version(),
             "pnxr_commit": pnxr_commit(),
+            "ops": sorted(from_pnxr.get("ops", [])),
+            "provides": from_pnxr.get("provides", []),
+            "requires": from_pnxr.get("requires", []),
         }
         (dist / "release.json").write_text(json.dumps(release, indent=2) + "\n")
         print(f"{zipfile}\n{digest}")
@@ -245,8 +252,8 @@ def cmd_catalog(args):
         "name": n,
         "description": m.get("description", ""),
         "repository": "https://github.com/dbuffoni/pairnox-plugins",
-        "provides": [a["name"] if isinstance(a, dict) else a for a in m.get("apis", [])],
-        "requires": sorted(m.get("permissions", {}).get("apis", [])),
+        "provides": rel.get("provides") or [a["name"] if isinstance(a, dict) else a for a in m.get("apis", [])],
+        "requires": sorted(rel.get("requires") or m.get("permissions", {}).get("apis", [])),
     })
     cat["releases"] = [r for r in cat["releases"] if r["version"] != rel["version"]]
     cat["releases"].insert(0, {
@@ -255,6 +262,9 @@ def cmd_catalog(args):
         "min_pnxr": rel["min_pnxr"],
         "url": args.url,
         "sha256": rel["sha256"],
+        # The operations the module uses, so the list can say "requires newer
+        # Pairnox" before anything is downloaded.
+        "ops": rel.get("ops", []),
         "published_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     })
     path.parent.mkdir(exist_ok=True)

@@ -40,6 +40,8 @@ it provides (`apis`). CI refuses a plugin without them.
 One tag and one release per plugin: `NAME-vX.Y.Z`, lowercase, equal to the
 `version` in `plugins/NAME/Cargo.toml` and `plugin.json`. A tag pushed by a
 maintainer builds the plugin, publishes the zip, its `.sha256` and
-`release.json` in a GitHub Release, and commits `catalog/NAME.json`.
+`release.json` in a GitHub Release, and commits `catalog/NAME.json`. The catalogue entry carries `provides`, `requires`
+and, per release, `ops` (the operations the module uses, from `release.json`), so
+Pairnox can show "requires newer Pairnox" before downloading anything.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). MIT licence.

@@ -1,0 +1,7 @@
+# Changes to what ships and to how it is built need the maintainer.
+/catalog/          @dbuffoni
+/.github/          @dbuffoni
+/scripts/          @dbuffoni
+/Cargo.toml        @dbuffoni
+/Cargo.lock        @dbuffoni
+/.pnxr-version     @dbuffoni

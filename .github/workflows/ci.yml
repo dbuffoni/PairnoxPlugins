@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token and no secrets: pull requests from forks run this too.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.list.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: list
+        run: echo "plugins=$(scripts/plugin.py list | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+      - name: Versions agree (Cargo.toml and plugin.json)
+        run: scripts/plugin.py versions
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --target wasm32-unknown-unknown --lib -- -D warnings
+
+  plugin:
+    needs: list
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJson(needs.list.outputs.plugins) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/pnxr
+      - name: Build (wasm in target/, staged in dist/, API check)
+        run: scripts/plugin.py build ${{ matrix.plugin }}
+      - name: Mandatory tests (a run per command, a test per provided function)
+        run: scripts/plugin.py test ${{ matrix.plugin }}

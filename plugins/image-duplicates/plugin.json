@@ -1,0 +1,90 @@
+{
+  "name": "image-duplicates",
+  "version": "0.1.0",
+  "description": "Finds similar and duplicate pictures: groups them, shows how alike they are, and moves the extra copies aside",
+  "author": "Pairnox",
+  "license": "MIT",
+  "min_pnxr": "0.8.10",
+  "api": 2,
+  "main": "plugin.wasm",
+  "commands": [
+    {
+      "id": "find",
+      "title": "Find similar pictures",
+      "short": "Similar",
+      "fkey": "Shift+F9",
+      "shortcut": "Ctrl+Shift+I",
+      "category": "Tools"
+    },
+    {
+      "id": "find-strict",
+      "title": "Find similar pictures: nearly identical only",
+      "short": "SimExact",
+      "category": "Tools"
+    },
+    {
+      "id": "find-loose",
+      "title": "Find similar pictures: looser match",
+      "short": "SimLoose",
+      "category": "Tools"
+    },
+    {
+      "id": "move-marked",
+      "title": "Move the marked pictures aside",
+      "short": "MoveSel",
+      "category": "Tools"
+    },
+    {
+      "id": "move-extras",
+      "title": "Move the extra copies of similar pictures aside",
+      "short": "MoveDups",
+      "category": "Tools"
+    }
+  ],
+  "columns": [
+    {
+      "id": "similar",
+      "title": "Similar",
+      "match": [
+        "*.jpg",
+        "*.jpeg",
+        "*.png",
+        "*.gif",
+        "*.webp",
+        "*.bmp",
+        "*.tif",
+        "*.tiff",
+        "*.ico"
+      ],
+      "width": 12
+    },
+    {
+      "id": "picture",
+      "title": "Picture",
+      "match": [
+        "*.jpg",
+        "*.jpeg",
+        "*.png",
+        "*.gif",
+        "*.webp",
+        "*.bmp",
+        "*.tif",
+        "*.tiff",
+        "*.ico"
+      ],
+      "width": 11
+    }
+  ],
+  "permissions": {
+    "read": [
+      "$PANEL"
+    ],
+    "write": [
+      "$PANEL"
+    ]
+  },
+  "limits": {
+    "memory": 128,
+    "timeout": 900
+  }
+}

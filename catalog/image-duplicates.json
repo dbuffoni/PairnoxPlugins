@@ -1,0 +1,27 @@
+{
+  "name": "image-duplicates",
+  "releases": [
+    {
+      "version": "0.1.1",
+      "api": 2,
+      "min_pnxr": "0.8.10",
+      "url": "https://github.com/dbuffoni/PairnoxPlugins/releases/download/image-duplicates-v0.1.1/image-duplicates-0.1.1.zip",
+      "sha256": "3b04d80aacde9d40ffbd5ac1d1256b7adb94eb5f3c03f74742a6685eef9c7ab6",
+      "ops": [
+        "exists",
+        "list",
+        "mkdir",
+        "print",
+        "read_bytes",
+        "rename",
+        "show_results",
+        "stat"
+      ],
+      "published_at": "2026-12-07T07:52:01Z"
+    }
+  ],
+  "description": "Finds similar and duplicate pictures: groups them, shows how alike they are, and moves the extra copies aside",
+  "repository": "https://github.com/dbuffoni/pairnox-plugins",
+  "provides": [],
+  "requires": []
+}

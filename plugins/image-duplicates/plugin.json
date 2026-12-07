@@ -1,6 +1,6 @@
 {
   "name": "image-duplicates",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Finds similar and duplicate pictures: groups them, shows how alike they are, and moves the extra copies aside",
   "author": "Pairnox",
   "license": "MIT",

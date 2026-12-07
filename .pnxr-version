@@ -1,4 +1,4 @@
 # The `pnxr` the CI builds and tests the plugins with: a commit of
 # https://github.com/dbuffoni/Pairnox (no `pnxr` binary is released yet, so CI
 # builds it from this commit). The SDK in Cargo.toml uses the same commit.
-50a98331635a1030bcfadb03fbdc676a688b9472
+369dfc93e2df54b8c7afc86a761c1a7569e7f2ac

@@ -35,8 +35,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           d=dist/${{ steps.tag.outputs.name }}
-          gh release create "$GITHUB_REF_NAME" "$d"/*.zip "$d"/*.zip.sha256 "$d/release.json" \
-            --title "$GITHUB_REF_NAME" --notes "Plugin ${{ steps.tag.outputs.name }}, see its README."
+          files=("$d"/*.zip "$d"/*.zip.sha256 "$d/release.json")
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # A release made by hand on the Releases page: add the files to it.
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --title "$GITHUB_REF_NAME" --notes "Plugin ${{ steps.tag.outputs.name }}, see its README."
+          fi
       - name: Catalog
         run: |
           n=${{ steps.tag.outputs.name }}

@@ -12,7 +12,7 @@ repository = "https://github.com/dbuffoni/pairnox-plugins"
 # Until the SDK is published on crates.io (it is not: the API 2 is still open)
 # it is taken from Pairnox at a fixed commit. Bump `rev` together with
 # `.pnxr-version`, deliberately.
-pnxr-sdk = { git = "https://github.com/dbuffoni/Pairnox", rev = "50a98331635a1030bcfadb03fbdc676a688b9472" }
+pnxr-sdk = { git = "https://github.com/dbuffoni/Pairnox", rev = "369dfc93e2df54b8c7afc86a761c1a7569e7f2ac" }
 serde_json = "1"
 base64 = "0.22"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }

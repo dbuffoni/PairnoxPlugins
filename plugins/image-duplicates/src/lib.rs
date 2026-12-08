@@ -1,8 +1,11 @@
 //! Image duplicates: finds pictures that are copies of each other, resized or
 //! saved again (a perceptual "difference hash", see `hash`).
 //!
-//! Commands: `find` (and `find-strict`, `find-loose`), `move-extras`,
-//! `move-marked`, and the panel columns `column:similar` and `column:picture`.
+//! One command, `find`: it reads and hashes the pictures at once (with a
+//! progress bar), then asks in a dialog how strict the match is, which copy
+//! to keep and what to do with the others (only list them, move them to
+//! `_similar-extras` or to the trash). The last choices are remembered. The
+//! panel columns `column:similar` and `column:picture` stay.
 //! The list is shown with `show_results` when the context allows it.
 //!
 //! The plugin reads each picture (`read_bytes`) and decodes and hashes it
@@ -16,7 +19,7 @@ mod testing;
 
 use hash::{FILE_LIMIT, distance, likeness};
 use pnxr_sdk::fs::{self, Entry};
-use pnxr_sdk::{Error, Request, Result, basename, join, json, print};
+use pnxr_sdk::{Error, Request, Result, Value, basename, join, json, print, ui};
 
 pnxr_sdk::entry!(run);
 
@@ -65,9 +68,53 @@ pub fn human(bytes: u64) -> String {
     }
 }
 
-/// Groups of similar pictures; in each, the best copy (most pixels, then the
-/// larger file, then the name) first. Groups are ordered by size.
-pub fn group(pictures: &[Picture], max_distance: u32) -> Vec<Vec<Picture>> {
+/// Which copy of a group is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keep {
+    /// The most pixels (then the larger file, then the name).
+    Pixels,
+    /// The largest file.
+    Size,
+    /// The oldest by date.
+    Oldest,
+    /// The newest by date.
+    Newest,
+}
+
+impl Keep {
+    const ALL: [(Keep, &'static str); 4] = [
+        (Keep::Pixels, "the most pixels"),
+        (Keep::Size, "the largest file"),
+        (Keep::Oldest, "the oldest"),
+        (Keep::Newest, "the newest"),
+    ];
+
+    fn order(self, a: &Picture, b: &Picture) -> std::cmp::Ordering {
+        let by_pixels = b.pixels().cmp(&a.pixels()).then(b.bytes.cmp(&a.bytes));
+        let by_size = b.bytes.cmp(&a.bytes).then(b.pixels().cmp(&a.pixels()));
+        let (ma, mb) = (
+            a.modified.unwrap_or(i64::MAX),
+            b.modified.unwrap_or(i64::MAX),
+        );
+        let first = match self {
+            Keep::Pixels => by_pixels,
+            Keep::Size => by_size,
+            Keep::Oldest => ma.cmp(&mb).then(by_pixels),
+            Keep::Newest => {
+                let (na, nb) = (
+                    a.modified.unwrap_or(i64::MIN),
+                    b.modified.unwrap_or(i64::MIN),
+                );
+                nb.cmp(&na).then(by_pixels)
+            }
+        };
+        first.then(a.path.cmp(&b.path))
+    }
+}
+
+/// Groups of similar pictures; in each, the copy to keep (by `keep`) first.
+/// Groups are ordered by size.
+pub fn group(pictures: &[Picture], max_distance: u32, keep: Keep) -> Vec<Vec<Picture>> {
     let mut parent: Vec<usize> = (0..pictures.len()).collect();
     fn root(parent: &mut [usize], mut i: usize) -> usize {
         while parent[i] != i {
@@ -98,20 +145,28 @@ pub fn group(pictures: &[Picture], max_distance: u32) -> Vec<Vec<Picture>> {
         .filter(|g| g.len() > 1)
         .collect();
     for g in &mut result {
-        g.sort_by(|a, b| {
-            b.pixels()
-                .cmp(&a.pixels())
-                .then(b.bytes.cmp(&a.bytes))
-                .then(a.path.cmp(&b.path))
-        });
+        g.sort_by(|a, b| keep.order(a, b));
     }
     result.sort_by(|a, b| b.len().cmp(&a.len()).then(a[0].path.cmp(&b[0].path)));
     result
 }
 
 fn hash_all(paths: &[String], dates: &[(String, Option<i64>)]) -> Result<Vec<Picture>> {
+    hash_with_progress(paths, dates, false)
+}
+
+/// Reads and hashes `paths`; with `progress`, the host shows a bar (and a
+/// cancel there ends the run).
+fn hash_with_progress(
+    paths: &[String],
+    dates: &[(String, Option<i64>)],
+    progress: bool,
+) -> Result<Vec<Picture>> {
     let mut pictures = Vec::new();
-    for path in paths {
+    for (done, path) in paths.iter().enumerate() {
+        if progress && done % 4 == 0 {
+            ui::progress(done as f64, paths.len() as f64, "Reading pictures")?;
+        }
         // A file that cannot be read (a folder in a selection, too big, no
         // permission) is not a picture for this plugin: it is left out.
         let Ok(data) = host::read_bytes(path) else {
@@ -268,7 +323,173 @@ fn show_list(groups: &[Vec<Picture>], total: usize, panel: &Option<String>) -> R
         "title": format!("Similar pictures: {} {} among {total}", groups.len(), plural(groups.len(), "group", "groups")),
         "columns": ["Group", "Match", "Pixels", "Size", "Date", "File"],
         "rows": rows,
-        "actions": [{ "key": "m", "title": "move aside", "command": "move-marked" }],
+    }))
+}
+
+/// The groups as text, for a host that cannot show a list.
+fn print_groups(groups: &[Vec<Picture>], total: usize, panel: &Option<String>) {
+    let extras: usize = groups.iter().map(|g| g.len() - 1).sum();
+    print(&format!(
+        "{} {} of similar pictures among {total} ({extras} extra copies)",
+        groups.len(),
+        plural(groups.len(), "group", "groups"),
+    ));
+    for (index, g) in groups.iter().enumerate() {
+        print("");
+        print(&format!(
+            "Group {}: {} pictures. Keep the first.",
+            index + 1,
+            g.len()
+        ));
+        for (position, p) in g.iter().enumerate() {
+            let same = position > 0
+                && p.hash == g[0].hash
+                && p.width == g[0].width
+                && p.height == g[0].height;
+            let note = if position == 0 {
+                "keep".to_owned()
+            } else {
+                format!(
+                    "{}%{}",
+                    likeness(p.hash, g[0].hash),
+                    if same { ", same picture" } else { "" }
+                )
+            };
+            print(&format!(
+                "  {note:<20} {}x{}, {}  {}",
+                p.width,
+                p.height,
+                human(p.bytes),
+                shown(&p.path, panel)
+            ));
+        }
+    }
+}
+
+/// What the dialog asked, and what is remembered for the next run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    /// 0 strict, 1 normal, 2 loose.
+    pub strictness: usize,
+    /// The copy that stays.
+    pub keep: usize,
+    /// 0 only list, 1 move aside, 2 trash.
+    pub action: usize,
+}
+
+const STRICTNESS: [(&str, u32); 3] = [
+    ("strict: nearly identical", 2),
+    ("normal", DEFAULT_DISTANCE),
+    ("loose: looks alike", 10),
+];
+const ACTIONS: [&str; 3] = [
+    "only list the groups",
+    "move the extra copies to _similar-extras",
+    "move the extra copies to the trash",
+];
+const STORE_KEY: &str = "options";
+
+impl Options {
+    const DEFAULT: Options = Options {
+        strictness: 1,
+        keep: 0,
+        action: 0,
+    };
+
+    fn saved() -> Options {
+        let Ok(Some(value)) = fs::store_get(STORE_KEY) else {
+            return Options::DEFAULT;
+        };
+        let pick = |name: &str, max: usize, default: usize| {
+            value
+                .get(name)
+                .and_then(Value::as_u64)
+                .map(|n| n as usize)
+                .filter(|n| *n < max)
+                .unwrap_or(default)
+        };
+        Options {
+            strictness: pick("strictness", STRICTNESS.len(), 1),
+            keep: pick("keep", Keep::ALL.len(), 0),
+            action: pick("action", ACTIONS.len(), 0),
+        }
+    }
+
+    fn remember(self) {
+        let _ = fs::store_set(
+            STORE_KEY,
+            &json!({ "strictness": self.strictness, "keep": self.keep, "action": self.action }),
+        );
+    }
+
+    fn distance(self) -> u32 {
+        STRICTNESS[self.strictness].1
+    }
+
+    fn keep(self) -> Keep {
+        Keep::ALL[self.keep].0
+    }
+}
+
+/// How many groups each strictness would find, for the dialog's note.
+fn preview(pictures: &[Picture], keep: Keep) -> String {
+    let counts: Vec<String> = STRICTNESS
+        .iter()
+        .map(|(name, distance)| {
+            let groups = group(pictures, *distance, keep);
+            let extras: usize = groups.iter().map(|g| g.len() - 1).sum();
+            format!(
+                "{} {}: {extras} extra copies",
+                name.split(':').next().unwrap_or(name),
+                plural(groups.len(), "1 group", &format!("{} groups", groups.len()))
+            )
+        })
+        .collect();
+    format!("{} pictures read. {}.", pictures.len(), counts.join("; "))
+}
+
+fn choice(names: &[&str], at: usize) -> Value {
+    json!({ "options": names, "value": names[at] })
+}
+
+/// Asks how to go on. `None`: the user cancelled. A host without dialogs
+/// (the command line) gets the remembered choices.
+fn ask(pictures: &[Picture], saved: Options) -> Result<Option<Options>> {
+    let strict: Vec<&str> = STRICTNESS.iter().map(|(n, _)| *n).collect();
+    let keeps: Vec<&str> = Keep::ALL.iter().map(|(_, n)| *n).collect();
+    let field = |name: &str, label: &str, names: &[&str], at: usize| {
+        let mut f = choice(names, at);
+        f["name"] = json!(name);
+        f["label"] = json!(label);
+        f["type"] = json!("select");
+        f
+    };
+    let spec = json!({
+        "title": "Find similar pictures",
+        "fields": [
+            { "name": "note", "type": "note", "label": "", "value": preview(pictures, saved.keep()) },
+            field("strictness", "Match      ", &strict, saved.strictness),
+            field("keep", "Keep       ", &keeps, saved.keep),
+            field("action", "Then       ", &ACTIONS, saved.action),
+        ],
+    });
+    let answer = match ui::form(&spec) {
+        Ok(Some(answer)) => answer,
+        Ok(None) => return Ok(None),
+        Err(e) if e.code == "Unsupported" => return Ok(Some(saved)),
+        Err(e) => return Err(e),
+    };
+    let at = |name: &str, names: &[&str], default: usize| {
+        answer
+            .get(name)
+            .and_then(Value::as_str)
+            .and_then(|v| names.iter().position(|n| *n == v))
+            .unwrap_or(default)
+    };
+    Ok(Some(Options {
+        strictness: at("strictness", &strict, saved.strictness),
+        keep: at("keep", &keeps, saved.keep),
+        action: at("action", &ACTIONS, saved.action),
     }))
 }
 
@@ -279,18 +500,11 @@ pub fn run(request: Request) -> Result<()> {
     if command.is_empty() {
         command = request.id.clone();
     }
-    let mut max_distance = DEFAULT_DISTANCE;
-    for (name, bits) in [("strict", 2), ("loose", 10)] {
-        if let Some(base) = command.strip_suffix(&format!("-{name}")) {
-            command = base.to_owned();
-            max_distance = bits;
-        }
-    }
     let panel = ctx.panel.clone();
     match command.as_str() {
         "column:similar" => {
             let pictures = hash_all(&ctx.selection, &[])?;
-            let groups = group(&pictures, max_distance);
+            let groups = group(&pictures, DEFAULT_DISTANCE, Keep::Pixels);
             for path in &ctx.selection {
                 let mut line = String::new();
                 for (index, g) in groups.iter().enumerate() {
@@ -314,17 +528,7 @@ pub fn run(request: Request) -> Result<()> {
                 }
             }
         }
-        "move-marked" => {
-            if ctx.selection.is_empty() {
-                return Err(Error::new("InvalidArgument", "nothing is marked"));
-            }
-            move_aside(
-                &ctx.selection,
-                &panel,
-                ("marked picture", "marked pictures"),
-            )?;
-        }
-        "find" | "move-extras" => {
+        "find" => {
             let roots: Vec<String> = if !ctx.selection.is_empty() {
                 ctx.selection.clone()
             } else if let Some(p) = &panel {
@@ -332,61 +536,48 @@ pub fn run(request: Request) -> Result<()> {
             } else {
                 return Err(Error::new("InvalidArgument", "no folder to look in"));
             };
+            // The reading starts at once, with its progress bar; the
+            // questions come when there is something to say about the result.
             let mut dates = Vec::new();
             let paths = collect(&roots, &mut dates)?;
-            let pictures = hash_all(&paths, &dates)?;
-            let groups = group(&pictures, max_distance);
+            let pictures = hash_with_progress(&paths, &dates, true)?;
+            let saved = Options::saved();
+            let Some(options) = ask(&pictures, saved)? else {
+                return Ok(());
+            };
+            options.remember();
+            let groups = group(&pictures, options.distance(), options.keep());
             if groups.is_empty() {
                 print(&format!(
                     "No similar pictures among {} pictures",
                     pictures.len()
                 ));
-            } else if command == "find" && ctx.results {
-                show_list(&groups, pictures.len(), &panel)?;
-            } else if command == "find" {
-                let extras: usize = groups.iter().map(|g| g.len() - 1).sum();
-                print(&format!(
-                    "{} {} of similar pictures among {} ({extras} extra copies)",
-                    groups.len(),
-                    plural(groups.len(), "group", "groups"),
-                    pictures.len()
-                ));
-                for (index, g) in groups.iter().enumerate() {
-                    print("");
-                    print(&format!(
-                        "Group {}: {} pictures. Keep the first.",
-                        index + 1,
-                        g.len()
-                    ));
-                    for (position, p) in g.iter().enumerate() {
-                        let same = position > 0
-                            && p.hash == g[0].hash
-                            && p.width == g[0].width
-                            && p.height == g[0].height;
-                        let note = if position == 0 {
-                            "keep".to_owned()
-                        } else {
-                            format!(
-                                "{}%{}",
-                                likeness(p.hash, g[0].hash),
-                                if same { ", same picture" } else { "" }
-                            )
-                        };
+                return Ok(());
+            }
+            let extras: Vec<String> = groups
+                .iter()
+                .flat_map(|g| g[1..].iter().map(|p| p.path.clone()))
+                .collect();
+            match options.action {
+                1 => move_aside(&extras, &panel, ("extra copy", "extra copies"))?,
+                2 => {
+                    let question = format!(
+                        "Move {} extra {} to the trash? The best copy of each group stays.",
+                        extras.len(),
+                        plural(extras.len(), "copy", "copies")
+                    );
+                    if ui::confirm(&question, true).unwrap_or(false) {
+                        let refs: Vec<&str> = extras.iter().map(String::as_str).collect();
+                        fs::delete(&refs, true)?;
                         print(&format!(
-                            "  {note:<20} {}x{}, {}  {}",
-                            p.width,
-                            p.height,
-                            human(p.bytes),
-                            shown(&p.path, &panel)
+                            "moved {} extra {} to the trash",
+                            extras.len(),
+                            plural(extras.len(), "copy", "copies")
                         ));
                     }
                 }
-            } else {
-                let extras: Vec<String> = groups
-                    .iter()
-                    .flat_map(|g| g[1..].iter().map(|p| p.path.clone()))
-                    .collect();
-                move_aside(&extras, &panel, ("extra copy", "extra copies"))?;
+                _ if ctx.results => show_list(&groups, pictures.len(), &panel)?,
+                _ => print_groups(&groups, pictures.len(), &panel),
             }
         }
         other => {
@@ -418,10 +609,24 @@ mod tests {
     #[test]
     fn groups_similar_and_keeps_the_largest_first() {
         let pictures = vec![pic("a", 0, 10), pic("b", 0b11, 20), pic("c", u64::MAX, 5)];
-        let groups = group(&pictures, 6);
+        let groups = group(&pictures, 6, Keep::Pixels);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0][0].path, "b");
         assert_eq!(groups[0][1].path, "a");
+    }
+
+    #[test]
+    fn the_copy_to_keep_follows_the_rule() {
+        let mut old = pic("old", 0, 10);
+        old.modified = Some(1);
+        old.bytes = 5;
+        let mut new = pic("new", 0, 10);
+        new.modified = Some(9);
+        new.bytes = 50;
+        let pictures = vec![old, new];
+        assert_eq!(group(&pictures, 6, Keep::Oldest)[0][0].path, "old");
+        assert_eq!(group(&pictures, 6, Keep::Newest)[0][0].path, "new");
+        assert_eq!(group(&pictures, 6, Keep::Size)[0][0].path, "new");
     }
 
     #[test]
@@ -468,32 +673,82 @@ mod tests {
         let shown = mock.results().expect("a list of results");
         assert_eq!(shown["rows"].as_array().unwrap().len(), 2);
         assert_eq!(shown["rows"][0]["path"], "/p/big.png");
+        assert!(
+            shown.get("actions").is_none(),
+            "removal is chosen in the dialog"
+        );
     }
 
     #[test]
-    fn strict_and_loose_change_the_match() {
+    fn the_dialog_says_how_many_groups_each_match_finds() {
         let mock = Mock::with_pictures();
-        run(request("find-strict", &[], false)).unwrap();
-        run(request("find-loose", &[], false)).unwrap();
-        assert!(mock.output().iter().any(|l| l.contains("group")));
+        run(request("find", &[], true)).unwrap();
+        let form = mock.form().expect("the dialog was asked");
+        assert_eq!(form["fields"][0]["type"], "note");
+        let note = form["fields"][0]["value"].as_str().unwrap();
+        assert!(note.starts_with("3 pictures read."), "{note}");
+        assert_eq!(form["fields"].as_array().unwrap().len(), 4);
+        assert!(mock.progress() > 0, "the reading showed a progress bar");
     }
 
     #[test]
-    fn move_extras_moves_the_smaller_copy_aside() {
+    fn cancelling_the_dialog_does_nothing() {
         let mock = Mock::with_pictures();
-        run(request("move-extras", &[], false)).unwrap();
-        assert!(mock.exists("/p/big.png"));
-        assert!(mock.exists("/p/other.png"));
+        mock.answer_form(None);
+        run(request("find", &[], true)).unwrap();
+        assert!(mock.results().is_none() && mock.output().is_empty());
+        assert!(mock.exists("/p/small.png"));
+    }
+
+    #[test]
+    fn moving_aside_is_chosen_in_the_dialog() {
+        let mock = Mock::with_pictures();
+        mock.answer_form(Some(json!({
+            "strictness": STRICTNESS[1].0, "keep": Keep::ALL[0].1, "action": ACTIONS[1]
+        })));
+        run(request("find", &[], true)).unwrap();
+        assert!(mock.exists("/p/big.png") && mock.exists("/p/other.png"));
         assert!(!mock.exists("/p/small.png"));
         assert!(mock.exists("/p/_similar-extras/small.png"));
     }
 
     #[test]
-    fn move_marked_moves_the_selection() {
+    fn the_trash_asks_first_and_keeps_the_best_copy() {
         let mock = Mock::with_pictures();
-        run(request("move-marked", &["/p/other.png"], false)).unwrap();
-        assert!(mock.exists("/p/_similar-extras/other.png"));
-        assert!(run(request("move-marked", &[], false)).is_err());
+        mock.answer_form(Some(json!({
+            "strictness": STRICTNESS[1].0, "keep": Keep::ALL[0].1, "action": ACTIONS[2]
+        })));
+        mock.answer_confirm(false);
+        run(request("find", &[], true)).unwrap();
+        assert!(
+            mock.exists("/p/small.png"),
+            "not confirmed: nothing is deleted"
+        );
+        mock.answer_confirm(true);
+        run(request("find", &[], true)).unwrap();
+        assert!(!mock.exists("/p/small.png") && mock.exists("/p/big.png"));
+        assert_eq!(mock.trashed(), ["/p/small.png"]);
+    }
+
+    #[test]
+    fn the_choices_are_remembered() {
+        let mock = Mock::with_pictures();
+        mock.answer_form(Some(json!({
+            "strictness": STRICTNESS[0].0, "keep": Keep::ALL[3].1, "action": ACTIONS[0]
+        })));
+        run(request("find", &[], true)).unwrap();
+        run(request("find", &[], true)).unwrap();
+        let form = mock.form().unwrap();
+        assert_eq!(form["fields"][1]["value"], STRICTNESS[0].0);
+        assert_eq!(form["fields"][2]["value"], Keep::ALL[3].1);
+    }
+
+    #[test]
+    fn the_old_commands_are_gone() {
+        let _mock = Mock::with_pictures();
+        for old in ["find-strict", "find-loose", "move-extras", "move-marked"] {
+            assert!(run(request(old, &[], false)).is_err(), "{old}");
+        }
     }
 
     #[test]

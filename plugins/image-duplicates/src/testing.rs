@@ -47,6 +47,13 @@ struct State {
     dirs: BTreeSet<String>,
     printed: Vec<String>,
     results: Option<Value>,
+    /// The last dialog asked, and the answer to give (`Some(None)`: cancel).
+    form: Option<Value>,
+    form_answer: Option<Option<Value>>,
+    confirm: bool,
+    progress: usize,
+    trashed: Vec<String>,
+    store: BTreeMap<String, Value>,
 }
 
 /// The fake host. Dropping it removes it.
@@ -107,6 +114,48 @@ impl Mock {
                     s.results = Some(args[0].clone());
                     Ok(Value::Null)
                 }
+                "progress" => {
+                    s.progress += 1;
+                    Ok(Value::Null)
+                }
+                "status" => Ok(Value::Null),
+                "form" => {
+                    s.form = Some(args[0].clone());
+                    match s.form_answer.clone() {
+                        Some(Some(answer)) => Ok(answer),
+                        Some(None) => Ok(Value::Null),
+                        // No answer given: what the form offered.
+                        None => {
+                            let mut answer = serde_json::Map::new();
+                            for f in args[0]["fields"].as_array().into_iter().flatten() {
+                                if let Some(name) = f["name"].as_str() {
+                                    answer.insert(name.to_owned(), f["value"].clone());
+                                }
+                            }
+                            Ok(Value::Object(answer))
+                        }
+                    }
+                }
+                "confirm" => Ok(json!(s.confirm)),
+                "delete" => {
+                    let paths: Vec<String> = args[0]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|p| p.as_str().map(str::to_owned))
+                        .collect();
+                    for path in paths {
+                        s.files.remove(&path);
+                        s.trashed.push(path);
+                    }
+                    Ok(Value::Null)
+                }
+                "store_get" => Ok(s.store.get(&arg(0)).cloned().unwrap_or(Value::Null)),
+                "store_set" => {
+                    let value = args[1].clone();
+                    s.store.insert(arg(0), value);
+                    Ok(Value::Null)
+                }
                 "stat" => entry(&s, &arg(0)),
                 "exists" => Ok(json!(
                     s.files.contains_key(&arg(0)) || s.dirs.contains(&arg(0))
@@ -157,6 +206,31 @@ impl Mock {
 
     pub fn results(&self) -> Option<Value> {
         self.0.borrow().results.clone()
+    }
+
+    /// The last dialog the plugin asked.
+    pub fn form(&self) -> Option<Value> {
+        self.0.borrow().form.clone()
+    }
+
+    /// What the next dialogs answer (`None`: the user cancels).
+    pub fn answer_form(&self, answer: Option<Value>) {
+        self.0.borrow_mut().form_answer = Some(answer);
+    }
+
+    /// The answer to yes or no questions.
+    pub fn answer_confirm(&self, yes: bool) {
+        self.0.borrow_mut().confirm = yes;
+    }
+
+    /// How many times the progress bar was moved.
+    pub fn progress(&self) -> usize {
+        self.0.borrow().progress
+    }
+
+    /// What was deleted to the trash.
+    pub fn trashed(&self) -> Vec<String> {
+        self.0.borrow().trashed.clone()
     }
 
     pub fn exists(&self, path: &str) -> bool {

@@ -1,11 +1,7 @@
 {
   "fixture_example": "make_fixture",
   "commands": [
-    { "command": "find", "output_contains": ["1 group", "holiday-small.png"] },
-    { "command": "find-strict", "output_contains": ["1 group"] },
-    { "command": "find-loose", "output_contains": ["1 group"] },
-    { "command": "move-marked", "select": ["other.png"], "output_contains": ["moved 1 marked picture"], "removed": ["panel/other.png"], "created": ["panel/_similar-extras"] },
-    { "command": "move-extras", "output_contains": ["moved 1 extra copy"], "removed": ["panel/holiday-small.png"] }
+    { "command": "find", "output_contains": ["1 group", "holiday-small.png"] }
   ],
   "apis": []
 }

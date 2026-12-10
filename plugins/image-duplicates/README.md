@@ -12,7 +12,9 @@ panel): copies that were resized or saved again, not only identical files.
     copies to `_similar-extras` inside the panel's folder, or move them to the trash
     (asks once more; the kept copy of each group never moves).
   Esc in the dialog stops and leaves the panel as it was. The choices are remembered.
-- Panel columns **Similar** (group and how alike) and **Picture** (size in pixels).
+- Panel columns **Similar** (group and how alike, `no match` for a picture with no twin) and
+  **Picture** (size in pixels). They appear after *Find similar pictures* has run, and go away
+  with Esc in the panel or when you leave the folder (needs Pairnox 0.9.5).
 
 Version 0.2.0 replaces the commands *nearly identical*, *looser match*, *move the extra
 copies aside* and *move the marked pictures aside*: their choices are in the dialog.

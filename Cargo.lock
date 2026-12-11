@@ -218,7 +218,7 @@ dependencies = [
 [[package]]
 name = "pnxr-sdk"
 version = "2.0.0"
-source = "git+https://github.com/dbuffoni/Pairnox?rev=369dfc93e2df54b8c7afc86a761c1a7569e7f2ac#369dfc93e2df54b8c7afc86a761c1a7569e7f2ac"
+source = "git+https://github.com/dbuffoni/Pairnox?rev=1bf3b87dddd9455fbde2828182d99c642aeb4770#1bf3b87dddd9455fbde2828182d99c642aeb4770"
 dependencies = [
  "serde",
  "serde_json",

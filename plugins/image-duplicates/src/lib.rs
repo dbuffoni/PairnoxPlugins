@@ -5,7 +5,8 @@
 //! progress bar), then asks in a dialog how strict the match is, which copy
 //! to keep and what to do with the others (only list them, move them to
 //! `_similar-extras` or to the trash). The last choices are remembered. The
-//! panel columns `column:similar` and `column:picture` stay.
+//! panel columns `column:similar` and `column:picture` appear after it ran
+//! (`on_demand`) and go away with Esc or when the folder is left.
 //! The list is shown with `show_results` when the context allows it.
 //!
 //! The plugin reads each picture (`read_bytes`) and decodes and hashes it
@@ -506,7 +507,13 @@ pub fn run(request: Request) -> Result<()> {
             let pictures = hash_all(&ctx.selection, &[])?;
             let groups = group(&pictures, DEFAULT_DISTANCE, Keep::Pixels);
             for path in &ctx.selection {
-                let mut line = String::new();
+                // A picture that was read and has no twin says so: an empty
+                // cell would look like the analysis did not run.
+                let mut line = if pictures.iter().any(|p| &p.path == path) {
+                    "no match".to_owned()
+                } else {
+                    "skipped".to_owned()
+                };
                 for (index, g) in groups.iter().enumerate() {
                     if let Some(position) = g.iter().position(|p| &p.path == path) {
                         line = if position == 0 {
@@ -760,8 +767,8 @@ mod tests {
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0], "#1 best");
         assert!(lines[1].starts_with("#1 ") && lines[1].ends_with('%'));
-        assert_eq!(lines[2], "");
-        assert_eq!(lines[3], "");
+        assert_eq!(lines[2], "no match");
+        assert_eq!(lines[3], "skipped");
         mock.clear_output();
         run(request("column:picture", &sel, false)).unwrap();
         assert_eq!(mock.output(), ["400x300", "100x75", "400x300", ""]);

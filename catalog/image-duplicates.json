@@ -2,6 +2,30 @@
   "name": "image-duplicates",
   "releases": [
     {
+      "version": "0.3.0",
+      "api": 2,
+      "min_pnxr": "0.9.5",
+      "url": "https://github.com/dbuffoni/PairnoxPlugins/releases/download/image-duplicates-v0.3.0/image-duplicates-0.3.0.zip",
+      "sha256": "64381f495d01cede8cc2c2436273d782aa892a47092ce1c6fdc3cf3fe09c727a",
+      "ops": [
+        "confirm",
+        "delete",
+        "exists",
+        "form",
+        "list",
+        "mkdir",
+        "print",
+        "progress",
+        "read_bytes",
+        "rename",
+        "show_results",
+        "stat",
+        "store_get",
+        "store_set"
+      ],
+      "published_at": "2026-12-11T05:43:07Z"
+    },
+    {
       "version": "0.2.0",
       "api": 2,
       "min_pnxr": "0.8.10",
